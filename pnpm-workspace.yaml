@@ -43,3 +43,5 @@ overrides:
   'minimatch@9.0.3': 9.0.7
   'minimatch@9.0.5': 9.0.7
   'minimatch@10.1.1': 10.2.3
+  # fast-uri: apply the patched 3.x release for URI parsing security advisories.
+  'fast-uri@3.1.0': 3.1.9
