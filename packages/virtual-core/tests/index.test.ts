@@ -249,6 +249,73 @@ test("should defer lane caching until measurement when laneAssignmentMode is 'me
   expect(lanesBeforeResize).toEqual(lanesAfterResize)
 })
 
+const measuredLanes = () => {
+  const virtualizer = new Virtualizer({
+    count: 8,
+    lanes: 2,
+    estimateSize: () => 100,
+    laneAssignmentMode: 'measured',
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+  const lanes = () => virtualizer['getMeasurements']().map((m) => m.lane)
+  lanes()
+  return { virtualizer, lanes }
+}
+
+test("should keep the lane of a row measured at its estimate when laneAssignmentMode is 'measured'", () => {
+  const { virtualizer, lanes } = measuredLanes()
+  const before = lanes()
+
+  for (let i = 0; i < 8; i++) virtualizer.resizeItem(i, 100)
+  virtualizer.resizeItem(1, 500)
+
+  expect(lanes()).toEqual(before)
+})
+
+test('should keep the lane of a row measured at its estimate after a row above it changed in the same batch', () => {
+  const { virtualizer, lanes } = measuredLanes()
+
+  // Rows 2 and on are measured after row 1 changed, with no rebuild in between.
+  virtualizer.resizeItem(1, 300)
+  for (let i = 2; i < 8; i++) virtualizer.resizeItem(i, 100)
+  const before = lanes()
+  expect(before).toEqual([0, 1, 0, 0, 1, 0, 1, 0])
+  virtualizer.resizeItem(1, 500)
+
+  expect(lanes()).toEqual(before)
+})
+
+test.each([{ lanes: 1 }, { lanes: 2, useCachedMeasurements: true }])(
+  'should not cache a lane for a size equal to the estimate with %o',
+  (options) => {
+    const virtualizer = new Virtualizer({
+      count: 4,
+      estimateSize: () => 100,
+      laneAssignmentMode: 'measured',
+      getScrollElement: () => null,
+      scrollToFn: vi.fn(),
+      observeElementRect: vi.fn(),
+      observeElementOffset: vi.fn(),
+      ...options,
+    })
+    virtualizer['getMeasurements']()
+
+    virtualizer.resizeItem(0, 100)
+
+    expect(virtualizer['laneAssignments'].size).toBe(0)
+  },
+)
+
+test("should not throw when a row is measured at its estimate right after 'enabled' turns off", () => {
+  const { virtualizer } = measuredLanes()
+  virtualizer.setOptions({ ...virtualizer.options, enabled: false })
+
+  expect(() => virtualizer.resizeItem(0, 100)).not.toThrow()
+})
+
 test("should cache lanes incrementally as items are measured when laneAssignmentMode is 'measured'", () => {
   const virtualizer = new Virtualizer({
     count: 4,
@@ -517,6 +584,32 @@ test('takeSnapshot: works with lanes>1 too', () => {
   expect(snap[1]!.size).toBe(90)
 })
 
+test('initialMeasurementsCache: an emptied and refilled list keeps sizes measured since mount', () => {
+  const v = new Virtualizer({
+    count: 20,
+    estimateSize: () => 50,
+    initialMeasurementsCache: [
+      { index: 0, key: 0, start: 0, size: 80, end: 80, lane: 0 },
+    ],
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+  })
+  expect(v['getMeasurements']()[0]!.size).toBe(80)
+
+  // The row is measured at a new size after mount.
+  v.resizeItem(0, 120)
+  expect(v['getMeasurements']()[0]!.size).toBe(120)
+
+  // A filter that matches nothing, then is cleared.
+  v.setOptions({ ...v.options, count: 0 })
+  v['getMeasurements']()
+  v.setOptions({ ...v.options, count: 20 })
+
+  expect(v['getMeasurements']()[0]!.size).toBe(120)
+})
+
 test('setOptions: explicit value overrides default', () => {
   const virtualizer = new Virtualizer({
     count: 10,
@@ -533,6 +626,24 @@ test('setOptions: explicit value overrides default', () => {
   expect(virtualizer.options.overscan).toBe(7)
   expect(virtualizer.options.gap).toBe(12)
   expect(virtualizer.options.lanes).toBe(3)
+})
+
+test('initialOffset: receives the virtualizer with its current options', () => {
+  const virtualizer = new Virtualizer({
+    count: 100,
+    estimateSize: () => 50,
+    getScrollElement: () => null,
+    scrollToFn: vi.fn(),
+    observeElementRect: vi.fn(),
+    observeElementOffset: vi.fn(),
+    enabled: false,
+    initialOffset: (instance) => (instance.options.horizontal ? 300 : 1000),
+  })
+
+  virtualizer.setOptions({ ...virtualizer.options, horizontal: true })
+  virtualizer.setOptions({ ...virtualizer.options, enabled: true })
+
+  expect(virtualizer['getScrollOffset']()).toBe(300)
 })
 
 // ─── Public-exports lockdown ─────────────────────────────────────────────────
